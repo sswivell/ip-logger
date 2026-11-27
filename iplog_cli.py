@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-import argparse as ap, datetime as dt, http.server as hs, importlib as il, ipaddress as ipa, json, os, pkgutil as pu, re, shutil as sh, socket as sk, socketserver as ss, subprocess as sp, sys, threading as th, urllib.error as ue, urllib.parse as up, urllib.request as ur
+import argparse as ap, collections as cl, datetime as dt, http.server as hs, importlib as il, ipaddress as ipa, json, os, pkgutil as pu, re, shutil as sh, socket as sk, socketserver as ss, ssl, subprocess as sp, sys, threading as th, urllib.error as ue, urllib.parse as up, urllib.request as ur
 ROOT = os.path.dirname(os.path.abspath(__file__))
 if ROOT not in sys.path: sys.path.insert(0, ROOT)
 _GC = {}
@@ -34,6 +34,53 @@ def is_priv(ip_s):
 def rdns(ip_s):
     try: return sk.gethostbyaddr(ip_s)[0]
     except Exception: return ""
+def dns_info(host):
+    out = {"host": host, "ipv4": [], "ipv6": [], "ptr": ""}
+    try:
+        for fam, _, _, _, sockaddr in sk.getaddrinfo(host, None, sk.AF_UNSPEC, sk.SOCK_STREAM):
+            ip_v = sockaddr[0]
+            if fam == sk.AF_INET and ip_v not in out["ipv4"]: out["ipv4"].append(ip_v)
+            elif fam == sk.AF_INET6 and ip_v not in out["ipv6"]: out["ipv6"].append(ip_v)
+    except Exception as e: out["error"] = str(e)
+    if out["ipv4"]: out["ptr"] = rdns(out["ipv4"][0])
+    return out
+def check_port(target, port, timeout=3.0):
+    try:
+        with sk.create_connection((target, int(port)), timeout=timeout):
+            return {"host": target, "port": int(port), "reachable": True}
+    except Exception as e:
+        return {"host": target, "port": int(port), "reachable": False, "error": str(e)}
+def inspect_url(u, timeout=6):
+    pr = up.urlparse(u if "://" in u else f"https://{u}")
+    out = {"url": pr.geturl(), "host": pr.hostname or "", "scheme": pr.scheme, "headers": {}, "tls": {}}
+    if pr.scheme == "https" and pr.hostname:
+        try:
+            ctx = ssl.create_default_context()
+            with sk.create_connection((pr.hostname, pr.port or 443), timeout=timeout) as sock:
+                with ctx.wrap_socket(sock, server_hostname=pr.hostname) as ssock:
+                    cert = ssock.getpeercert()
+                    out["tls"] = {"version": ssock.version(), "cipher": ssock.cipher()[0] if ssock.cipher() else "", "subject": cert.get("subject", ()), "issuer": cert.get("issuer", ()), "notAfter": cert.get("notAfter", "")}
+        except Exception as e: out["tls"] = {"error": str(e)}
+    try:
+        req = ur.Request(pr.geturl(), headers={"User-Agent": "ip-logger-cli/1.0"}, method="HEAD")
+        with ur.urlopen(req, timeout=timeout) as resp:
+            out["status"] = resp.status; out["final_url"] = resp.geturl(); out["headers"] = dict(resp.headers.items())
+    except ue.HTTPError as e:
+        out["status"] = e.code; out["headers"] = dict(e.headers.items()) if e.headers else {}; out["error"] = str(e)
+    except Exception as e: out["error"] = str(e)
+    return out
+def log_stats(lf):
+    c_ip, c_path, c_ua = cl.Counter(), cl.Counter(), cl.Counter(); total = 0
+    if not os.path.exists(lf): return {"file": lf, "exists": False, "total": 0}
+    with open(lf, "r", encoding="utf-8", errors="replace") as fh:
+        for ln in fh:
+            ln = ln.strip()
+            if not ln: continue
+            try:
+                obj = json.loads(ln); total += 1
+                c_ip[obj.get("ip", "unknown")] += 1; c_path[obj.get("path", "/")] += 1; c_ua[obj.get("ua", "unknown")] += 1
+            except Exception: continue
+    return {"file": lf, "exists": True, "total": total, "unique_ips": len(c_ip), "top_ips": c_ip.most_common(10), "top_paths": c_path.most_common(10), "top_uas": c_ua.most_common(5)}
 def lookup(ip_s):
     if ip_s in _GC: return dict(_GC[ip_s])
     d = {"ip": ip_s, "private": is_priv(ip_s), "rdns": rdns(ip_s), "country": "", "region": "", "city": "", "isp": "", "org": "", "asn": "", "lat": None, "lon": None, "source": "none"}
@@ -125,10 +172,14 @@ def start_trycf(host, port, holder, wh=""):
     return proc
 def main():
     p = ap.ArgumentParser(prog="iplog_cli.py")
-    p.add_argument("args", nargs="*"); p.add_argument("--host", default="127.0.0.1"); p.add_argument("--port", type=int, default=5000); p.add_argument("--webhook", default=""); p.add_argument("--redirect", default=""); p.add_argument("--log-file", default="hits.jsonl"); p.add_argument("--no-lookup", action="store_true"); p.add_argument("--no-cf", action="store_true"); p.add_argument("--cf-trace", action="store_true"); p.add_argument("--lookup", metavar="IP"); p.add_argument("--inspect-pkg", action="store_true")
+    p.add_argument("args", nargs="*"); p.add_argument("--host", default="127.0.0.1"); p.add_argument("--port", type=int, default=5000); p.add_argument("--webhook", default=""); p.add_argument("--redirect", default=""); p.add_argument("--log-file", default="hits.jsonl"); p.add_argument("--no-lookup", action="store_true"); p.add_argument("--no-cf", action="store_true"); p.add_argument("--cf-trace", action="store_true"); p.add_argument("--lookup", metavar="IP"); p.add_argument("--dns", metavar="HOST"); p.add_argument("--headers", metavar="URL"); p.add_argument("--check-port", nargs=2, metavar=("HOST", "PORT")); p.add_argument("--stats", action="store_true"); p.add_argument("--inspect-pkg", action="store_true")
     ns, unk = p.parse_known_args()
     if ns.cf_trace: print(json.dumps(cf_trace(), indent=2)); return 0
     if ns.lookup: print(json.dumps(lookup(ns.lookup), indent=2)); return 0
+    if ns.dns: print(json.dumps(dns_info(ns.dns), indent=2)); return 0
+    if ns.headers: print(json.dumps(inspect_url(ns.headers), indent=2)); return 0
+    if ns.check_port: print(json.dumps(check_port(ns.check_port[0], ns.check_port[1]), indent=2)); return 0
+    if ns.stats: print(json.dumps(log_stats(ns.log_file), indent=2)); return 0
     if ns.inspect_pkg:
         for k in sorted(disc()): print(k)
         return 0
