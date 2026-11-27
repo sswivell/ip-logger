@@ -1,8 +1,20 @@
-import datetime as dt, http.server as hs, json, socketserver as ss, sys, urllib.parse as up
+import datetime as dt, http.server as hs, json, os, socketserver as ss, sys, threading as th, urllib.parse as up
 from iplog.net.lookup import lookup, rdns
 from iplog.webhook import hook
+_IO_LOCK = th.Lock()
+_FHS = {}
+def _wlog(lf, line):
+    if not lf: return
+    with _IO_LOCK:
+        fh = _FHS.get(lf)
+        if fh is None:
+            d = os.path.dirname(lf)
+            if d: os.makedirs(d, exist_ok=True)
+            fh = open(lf, "a", encoding="utf-8", buffering=1); _FHS[lf] = fh
+        fh.write(line + "\n")
 def handler_cls(wh, red, lf, do_lk=True, tun_holder=None):
     class H(hs.BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
         def log_message(self, fmt, *a): return
         def _ip(self):
             for h in ("CF-Connecting-IP", "True-Client-IP", "X-Forwarded-For", "X-Real-IP"):
@@ -18,14 +30,14 @@ def handler_cls(wh, red, lf, do_lk=True, tun_holder=None):
             rec = {"ts": dt.datetime.now(dt.timezone.utc).isoformat(), "ip": iv, "method": m, "path": self.path, "ua": self.headers.get("User-Agent", "unknown"), "referer": self.headers.get("Referer", ""), "accept_lang": self.headers.get("Accept-Language", ""), "cf_headers": cfm, "tunnel_url": turl, "geo": g, "fingerprint": fp}
             loc = ", ".join(x for x in (g.get("city"), g.get("region"), g.get("country")) if x) or ("local" if g.get("private") else "?")
             asn = g.get("asn") or g.get("org") or "?"; rn = g.get("rdns") or "-"
-            print(f"[{rec['ts']}] {iv} ({loc} | {asn} | rdns={rn}) {m} {self.path} ua={rec['ua']!r}" + (f" fp={fp}" if fp else ""), flush=True)
-            if lf:
-                with open(lf, "a", encoding="utf-8") as fh: fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
-            if wh:
-                ok, st = hook(wh, rec)
-                if not ok: print(f"  webhook warn: {st}", file=sys.stderr, flush=True)
-            if pr.path == "/collect" and fp: self.send_response(204); self.end_headers(); return
-            if red: self.send_response(302); self.send_header("Location", red); self.end_headers()
+            line = json.dumps(rec, ensure_ascii=False)
+            with _IO_LOCK: print(f"[{rec['ts']}] {iv} ({loc} | {asn} | rdns={rn}) {m} {self.path} ua={rec['ua']!r}" + (f" fp={fp}" if fp else ""), flush=True)
+            _wlog(lf, line)
+            if wh: hook(wh, rec)
+            if pr.path == "/collect" and fp:
+                self.send_response(204); self.send_header("Content-Length", "0"); self.end_headers(); return
+            if red:
+                self.send_response(302); self.send_header("Location", red); self.send_header("Content-Length", "0"); self.end_headers()
             else:
                 b = ("<!doctype html><html><head><meta charset='utf-8'><title>ok</title></head><body><script>try{const p=new URLSearchParams({tz:Intl.DateTimeFormat().resolvedOptions().timeZone||'',lang:navigator.language||'',res:screen.width+'x'+screen.height,plat:navigator.platform||'',cores:navigator.hardwareConcurrency||'',mem:navigator.deviceMemory||''});navigator.sendBeacon('/collect?'+p.toString());}catch(e){}</script>ok</body></html>").encode("utf-8")
                 self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8"); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
@@ -36,4 +48,4 @@ def handler_cls(wh, red, lf, do_lk=True, tun_holder=None):
             self._run("POST")
     return H
 class Srv(ss.ThreadingMixIn, hs.HTTPServer):
-    allow_reuse_address = True; daemon_threads = True
+    allow_reuse_address = True; daemon_threads = True; request_queue_size = 256
