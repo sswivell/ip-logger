@@ -67,7 +67,7 @@ def hook(wh, rec):
         with ur.urlopen(req, timeout=10) as r: return True, f"http {r.status}"
     except ue.HTTPError as e: return False, f"http {e.code}"
     except Exception as e: return False, str(e)
-def handler_cls(wh, red, lf, do_lk=True):
+def handler_cls(wh, red, lf, do_lookup=True):
     class H(hs.BaseHTTPRequestHandler):
         def log_message(self, fmt, *a): return
         def _ip(self):
@@ -78,7 +78,7 @@ def handler_cls(wh, red, lf, do_lk=True):
         def _run(self, m):
             pr = up.urlparse(self.path); qs = up.parse_qs(pr.query)
             fp = {k: qs[k][0] for k in ("tz", "lang", "res", "plat", "cores", "mem", "fp") if k in qs and qs[k]}
-            iv = self._ip(); g = lookup(iv) if do_lk else {"ip": iv, "rdns": rdns(iv)}
+            iv = self._ip(); g = lookup(iv) if do_lookup else {"ip": iv, "rdns": rdns(iv)}
             cfm = {k: self.headers.get(h, "") for k, h in (("cf_ray", "CF-Ray"), ("cf_ipcountry", "CF-IPCountry"), ("cf_visitor", "CF-Visitor")) if self.headers.get(h)}
             rec = {"ts": dt.datetime.now(dt.timezone.utc).isoformat(), "ip": iv, "method": m, "path": self.path, "ua": self.headers.get("User-Agent", "unknown"), "referer": self.headers.get("Referer", ""), "accept_lang": self.headers.get("Accept-Language", ""), "cf_headers": cfm, "geo": g, "fingerprint": fp}
             loc = ", ".join(x for x in (g.get("city"), g.get("region"), g.get("country")) if x) or ("local" if g.get("private") else "?")
@@ -118,7 +118,7 @@ def main():
             if len(pos) >= 2 and not red: red = pos[1]
         elif not red: red = pos[0]
     print(f"listening on http://{ns.host}:{ns.port} | lookup={'off' if ns.no_lookup else 'on'} | webhook={'yes' if wh else 'no'} | redirect={red or 'none'} | log={ns.log_file}", flush=True)
-    with Srv((ns.host, ns.port), handler_cls(wh, red, ns.log_file, do_lookup=not ns.no_lookup)) as s:
+    with Srv((ns.host, ns.port), handler_cls(wh, red, ns.log_file, not ns.no_lookup)) as s:
         try: s.serve_forever()
         except KeyboardInterrupt: print("\nstopped", flush=True)
     return 0
