@@ -2,7 +2,11 @@
 import argparse as ap, importlib as il, json, os, pkgutil as pu, sys
 ROOT = os.path.dirname(os.path.abspath(__file__))
 if ROOT not in sys.path: sys.path.insert(0, ROOT)
+from iplog.ext.diag import diag_info
+from iplog.ext.webhook_test import test_webhook
 from iplog.logs import export_csv, log_stats, tail_logs
+from iplog.logs_ext import clear_logs, filter_logs
+from iplog.net.batch import audit_host, batch_lookup, batch_lookup_file, batch_ports
 from iplog.net.lookup import check_port, dns_info, inspect_url, lookup
 from iplog.net.trace import cf_trace, pub_ip
 from iplog.net.tunnel import start_trycf
@@ -32,7 +36,7 @@ def load_cfg(prof=""):
     return cfg
 def main():
     p = ap.ArgumentParser(prog="iplog_cli.py")
-    p.add_argument("args", nargs="*"); p.add_argument("--profile", default=""); p.add_argument("--host", default=""); p.add_argument("--port", type=int, default=0); p.add_argument("--webhook", default=""); p.add_argument("--redirect", default=""); p.add_argument("--log-file", default=""); p.add_argument("--no-lookup", action="store_true"); p.add_argument("--no-cf", action="store_true"); p.add_argument("--cf-trace", action="store_true"); p.add_argument("--pub-ip", action="store_true"); p.add_argument("--lookup", metavar="IP"); p.add_argument("--dns", metavar="HOST"); p.add_argument("--headers", metavar="URL"); p.add_argument("--check-port", nargs=2, metavar=("HOST", "PORT")); p.add_argument("--stats", action="store_true"); p.add_argument("--tail", nargs="?", const=10, type=int, metavar="N"); p.add_argument("--export-csv", metavar="FILE"); p.add_argument("--inspect-pkg", action="store_true")
+    p.add_argument("args", nargs="*"); p.add_argument("--profile", default=""); p.add_argument("--host", default=""); p.add_argument("--port", type=int, default=0); p.add_argument("--webhook", default=""); p.add_argument("--redirect", default=""); p.add_argument("--log-file", default=""); p.add_argument("--no-lookup", action="store_true"); p.add_argument("--no-cf", action="store_true"); p.add_argument("--cf-trace", action="store_true"); p.add_argument("--pub-ip", action="store_true"); p.add_argument("--lookup", metavar="IP"); p.add_argument("--batch-ip", metavar="IPS"); p.add_argument("--batch-file", metavar="PATH"); p.add_argument("--dns", metavar="HOST"); p.add_argument("--headers", metavar="URL"); p.add_argument("--check-port", nargs=2, metavar=("HOST", "PORT")); p.add_argument("--scan-ports", nargs=2, metavar=("HOST", "PORTS")); p.add_argument("--audit", metavar="HOST"); p.add_argument("--stats", action="store_true"); p.add_argument("--tail", nargs="?", const=10, type=int, metavar="N"); p.add_argument("--filter-ip", default=""); p.add_argument("--filter-path", default=""); p.add_argument("--filter-limit", type=int, default=50); p.add_argument("--clear-log", action="store_true"); p.add_argument("--export-csv", metavar="FILE"); p.add_argument("--diag", action="store_true"); p.add_argument("--test-webhook", metavar="URL"); p.add_argument("--inspect-pkg", action="store_true")
     ns, unk = p.parse_known_args()
     cfg = load_cfg(ns.profile)
     host = ns.host or cfg["host"]; port = ns.port or int(cfg["port"]); lf = ns.log_file or cfg["log_file"]
@@ -40,12 +44,22 @@ def main():
     if ns.cf_trace: print(json.dumps(cf_trace(), indent=2)); return 0
     if ns.pub_ip: print(pub_ip()); return 0
     if ns.lookup: print(json.dumps(lookup(ns.lookup), indent=2)); return 0
+    if ns.batch_ip: print(json.dumps(batch_lookup(ns.batch_ip.split(",")), indent=2)); return 0
+    if ns.batch_file: print(json.dumps(batch_lookup_file(ns.batch_file), indent=2)); return 0
     if ns.dns: print(json.dumps(dns_info(ns.dns), indent=2)); return 0
     if ns.headers: print(json.dumps(inspect_url(ns.headers), indent=2)); return 0
     if ns.check_port: print(json.dumps(check_port(ns.check_port[0], ns.check_port[1]), indent=2)); return 0
+    if ns.scan_ports:
+        plist = [x.strip() for x in ns.scan_ports[1].split(",") if x.strip()]
+        print(json.dumps(batch_ports(ns.scan_ports[0], plist), indent=2)); return 0
+    if ns.audit: print(json.dumps(audit_host(ns.audit), indent=2)); return 0
     if ns.stats: print(json.dumps(log_stats(lf), indent=2)); return 0
     if ns.tail is not None: print(json.dumps(tail_logs(lf, ns.tail), indent=2)); return 0
+    if ns.filter_ip or ns.filter_path: print(json.dumps(filter_logs(lf, ns.filter_ip, ns.filter_path, ns.filter_limit), indent=2)); return 0
+    if ns.clear_log: print(json.dumps(clear_logs(lf), indent=2)); return 0
     if ns.export_csv: print(json.dumps(export_csv(lf, ns.export_csv), indent=2)); return 0
+    if ns.diag: print(json.dumps(diag_info(host, port), indent=2)); return 0
+    if ns.test_webhook: print(json.dumps(test_webhook(ns.test_webhook), indent=2)); return 0
     if ns.inspect_pkg:
         for k in sorted(disc()): print(k)
         return 0

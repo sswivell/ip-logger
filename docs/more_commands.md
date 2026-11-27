@@ -1,0 +1,8 @@
+- `--batch-ip <ip1,ip2,...>`
+- `--batch-file <path>`
+- `--scan-ports <host> <80,443,...>`
+- `--audit <host>`
+- `--filter-ip <substr>` / `--filter-path <substr>`
+- `--clear-log`
+- `--diag`
+- `--test-webhook <url>`
