@@ -1,0 +1,10 @@
+- `--cf-trace`
+- `--pub-ip`
+- `--lookup <ip>`
+- `--dns <host>`
+- `--headers <url>`
+- `--check-port <host> <port>`
+- `--stats`
+- `--tail [n]`
+- `--export-csv <file>`
+- `--profile <name>`

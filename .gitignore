@@ -47,3 +47,4 @@ dmypy.json
 # Distribution
 *.whl
 hits.jsonl
+*.csv

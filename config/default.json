@@ -1,5 +1,1 @@
-{
-  "refresh_ms": 500,
-  "theme": "default",
-  "save_sessions": true
-}
+{"host":"127.0.0.1","port":5000,"log_file":"hits.jsonl","lookup":true,"trycf":true}
