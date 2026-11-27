@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-import argparse, math, os, subprocess as sp, sys, time as tm
+import argparse, datetime as dt, json, math, os, sys, time as tm, urllib.error, urllib.request
 
 P1 = ((56, 189, 248), (129, 140, 248), (232, 121, 249))
 P2 = ((34, 211, 238), (52, 211, 153), (250, 204, 21), (244, 114, 182))
@@ -68,7 +68,7 @@ def creds():
     print(f"\n  {grad('Credits', b=True)}\n  {S.d}{'─'*42}{S.r}\n  {S.b}{CR}{S.r}\n  {S.d}say hi on discord (@emptyworth){S.r}\n")
 
 
-def spn(msg, d=1.0):
+def spn(msg, d=0.85):
     if not sys.stdout.isatty():
         print(msg)
         return
@@ -83,7 +83,7 @@ def spn(msg, d=1.0):
     print(cl(f"{S.s}✓{S.r} {msg}"))
 
 
-def bar(lb, w=28, d=0.9):
+def bar(lb, w=28, d=0.8):
     if not sys.stdout.isatty() or not (TTY and TC):
         spn(lb, d=d)
         return
@@ -105,7 +105,7 @@ def bar(lb, w=28, d=0.9):
     print(cl(f"  {S.s}✓{S.r} {lb}"))
 
 
-def line(w=40, d=.6):
+def line(w=40, d=.5):
     if not sys.stdout.isatty():
         return
     if TTY and TC:
@@ -124,7 +124,7 @@ def line(w=40, d=.6):
         print(f"  {S.d}{'─' * w}{S.r}")
 
 
-def pulse(w=28, d=.75):
+def pulse(w=28, d=.65):
     if not sys.stdout.isatty() or not (TTY and TC):
         spn("check endpoint", d=d)
         return
@@ -149,7 +149,7 @@ def pulse(w=28, d=.75):
     print(cl(f"  {S.s}✓{S.r} sock ready"))
 
 
-def dec(msg="load logger ui", d=.8):
+def dec(msg="load logger", d=.7):
     if not sys.stdout.isatty():
         return
     gl, st, i = "░▒▓█*+~#01", tm.monotonic(), 0
@@ -171,69 +171,94 @@ def dec(msg="load logger ui", d=.8):
     print(cl(f"  {S.s}✓{S.r} {msg}"))
 
 
-def anim_seq(a="prep log", b="load ui", c="start iplog", sc=.65):
+def anim_seq(a="prep log", b="load cfg", c="start cli", sc=.6):
     print()
     bar(a, d=.75 * sc)
     pulse(d=.7 * sc)
     dec(b, d=.7 * sc)
     spn(c, d=.75 * sc)
-    line(d=.55 * sc)
+    line(d=.5 * sc)
     print()
 
 
-def run_app(args, anim=True):
+def send_event(webhook, target, dry_run=False):
+    ts = dt.datetime.now(dt.timezone.utc).isoformat()
+    payload = {
+        "content": f"`[{ts}]` target=`{target}` · {CR}",
+        "embeds": [{
+            "title": "ip-logger event",
+            "fields": [
+                {"name": "target", "value": target[:1024], "inline": False},
+                {"name": "timestamp", "value": ts, "inline": True},
+            ],
+        }],
+    }
+    print(f"  {S.b}target:{S.r}  {target}")
+    print(f"  {S.b}time:{S.r}    {ts}")
+    if dry_run or not webhook:
+        print(f"  {S.d}mode: local cli log only (no webhook dispatch){S.r}\n")
+        return 0
+    req = urllib.request.Request(
+        webhook,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json", "User-Agent": "ip-logger-cli/1.0"},
+        method="POST",
+    )
     try:
-        if anim:
-            anim_seq("prep log", "load ui", "run iplog.py", sc=.75)
-        root = os.path.dirname(os.path.abspath(__file__))
-        app = os.path.join(root, "iplog.py")
-        if not os.path.exists(app):
-            print(f"{S.e}err:{S.r} no iplog.py")
-            return 1
-        env = os.environ.copy()
-        env["PYTHONPATH"] = root + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
-        return sp.run([sys.executable, app] + args, env=env, check=False).returncode
-    except KeyboardInterrupt:
-        print(cl(f"  {S.e}aborted{S.r}"))
-        return 130
+        with urllib.request.urlopen(req, timeout=12) as resp:
+            print(f"  {S.s}✓{S.r} webhook sent (http {resp.status})\n")
+            return 0
+    except urllib.error.HTTPError as e:
+        print(f"  {S.e}err:{S.r} webhook http {e.code}\n")
+        return 1
+    except Exception as e:
+        print(f"  {S.e}err:{S.r} {e}\n")
+        return 1
 
 
 def parser():
     p = argparse.ArgumentParser(
         prog="ip-logger", description=f"{S.d}{CR}{S.r}", formatter_class=Fmt, add_help=False,
-        epilog=f"{S.b}Ex:{S.r}\n  ./ip-logger <webhook> <url>\n  ./ip-logger --credits\n",
+        epilog=f"{S.b}Ex:{S.r}\n  ./ip-logger \"<webhook>\" \"<target>\"\n  ./ip-logger --dry-run \"<target>\"\n  ./ip-logger --credits\n",
     )
     o = p.add_argument_group("Opts")
     o.add_argument("-h", "--help", action="help", help="help")
     o.add_argument("--no-anim", action="store_true", help="no anim")
+    o.add_argument("--dry-run", action="store_true", help="log locally only")
     o.add_argument("--credits", action="store_true", help="credits")
-    p.add_argument("args", nargs="*", help="webhook / url / opts")
+    p.add_argument("pos", nargs="*", help="[webhook] <target>")
     return p
 
 
 def main():
     p = parser()
     if len(sys.argv) == 1:
-        anim_seq(sc=.8)
+        anim_seq(sc=.75)
         print(f"  {grad(CR, b=True)}\n")
         p.print_help()
         creds()
         return 0
     a, unk = p.parse_known_args()
-    if a.credits and not a.args and not unk:
+    items = a.pos + unk
+    if a.credits and not items:
         if not a.no_anim:
-            anim_seq(sc=.6)
+            anim_seq(sc=.55)
         creds()
         return 0
-    fwd = a.args + unk
-    if fwd:
-        return run_app(fwd, anim=not a.no_anim)
     if not a.no_anim:
         anim_seq(sc=.6)
+    if len(items) >= 2:
+        return send_event(items[0], items[1], dry_run=a.dry_run)
+    if len(items) == 1:
+        return send_event("", items[0], dry_run=True)
     p.print_help()
     creds()
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except KeyboardInterrupt:
+        print(cl(f"\n  {S.e}aborted{S.r}\n"))
+        sys.exit(130)
