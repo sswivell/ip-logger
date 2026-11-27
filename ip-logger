@@ -171,7 +171,7 @@ def dec(msg="load logger", d=.7):
     print(cl(f"  {S.s}✓{S.r} {msg}"))
 
 
-def anim_seq(a="prep log", b="load cfg", c="start iplog", sc=.6):
+def anim_seq(a="prep log", b="load cfg", c="start cli", sc=.6):
     print()
     bar(a, d=.75 * sc)
     pulse(d=.7 * sc)
@@ -181,15 +181,12 @@ def anim_seq(a="prep log", b="load cfg", c="start iplog", sc=.6):
     print()
 
 
-def run_logger(args, anim=True):
+def run_cli(args, anim=True):
     try:
         if anim:
-            anim_seq("prep log", "load cfg", "run iplog.py", sc=.75)
+            anim_seq("prep log", "load cfg", "run iplog_cli.py", sc=.75)
         root = os.path.dirname(os.path.abspath(__file__))
-        app = os.path.join(root, "iplog.py")
-        if not os.path.exists(app):
-            print(f"{S.e}err:{S.r} no iplog.py")
-            return 1
+        app = os.path.join(root, "iplog_cli.py")
         env = os.environ.copy()
         env["PYTHONPATH"] = root + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
         return sp.run([sys.executable, app] + args, env=env, check=False).returncode
@@ -201,13 +198,13 @@ def run_logger(args, anim=True):
 def parser():
     p = argparse.ArgumentParser(
         prog="ip-logger", description=f"{S.d}{CR}{S.r}", formatter_class=Fmt, add_help=False,
-        epilog=f"{S.b}Ex:{S.r}\n  noglob ./ip-logger <webhook> <url>\n  ./ip-logger --credits\n",
+        epilog=f"{S.b}Ex:{S.r}\n  noglob ./ip-logger \"<webhook>\" \"<redirect>\"\n  ./ip-logger --port 8080 --redirect \"https://example.com\"\n  ./ip-logger --credits\n",
     )
     o = p.add_argument_group("Opts")
     o.add_argument("-h", "--help", action="help", help="help")
     o.add_argument("--no-anim", action="store_true", help="no anim")
     o.add_argument("--credits", action="store_true", help="credits")
-    p.add_argument("args", nargs="*", help="webhook / url / opts")
+    p.add_argument("args", nargs="*", help="webhook / redirect / opts")
     return p
 
 
@@ -227,7 +224,7 @@ def main():
         creds()
         return 0
     if items:
-        return run_logger(items, anim=not a.no_anim)
+        return run_cli(items, anim=not a.no_anim)
     if not a.no_anim:
         anim_seq(sc=.6)
     p.print_help()
