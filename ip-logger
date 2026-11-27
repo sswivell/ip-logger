@@ -1,233 +1,198 @@
 #!/usr/bin/env python3
 import argparse, math, os, subprocess as sp, sys, time as tm
-
 P1 = ((56, 189, 248), (129, 140, 248), (232, 121, 249))
 P2 = ((34, 211, 238), (52, 211, 153), (250, 204, 21), (244, 114, 182))
 TTY = os.getenv("NO_COLOR") is None and sys.stdout.isatty()
 TC = os.getenv("COLORTERM", "").lower() in {"truecolor", "24bit"}
 CR = "ip-logger · by swivel (@emptyworth)"
-
-
 def cl(s):
-    return f"\033[2K\r{s}" if sys.stdout.isatty() else s
-
-
+return f"\033[2K\r{s}" if sys.stdout.isatty() else s
 def rgb(r, g, b):
-    return f"\033[38;2;{max(0, min(255, r))};{max(0, min(255, g))};{max(0, min(255, b))}m"
-
-
+return f"\033[38;2;{max(0, min(255, r))};{max(0, min(255, g))};{max(0, min(255, b))}m"
 def lerp(a, b, t):
-    t = max(0.0, min(1.0, t))
-    return tuple(int(a[i] + (b[i] - a[i]) * t) for i in range(3))
-
-
+t = max(0.0, min(1.0, t))
+return tuple(int(a[i] + (b[i] - a[i]) * t) for i in range(3))
 def pal(p, pos):
-    n = len(p)
-    w = pos % n
-    s = int(w)
-    return lerp(p[s % n], p[(s + 1) % n], w - s)
-
-
+n = len(p)
+w = pos % n
+s = int(w)
+return lerp(p[s % n], p[(s + 1) % n], w - s)
 def grad(txt, p=P1, ph=0.0, b=False):
-    if not TTY:
-        return txt
-    pre = "\033[1m" if b else ""
-    if not TC or len(txt) <= 1:
-        return f"{pre}\033[96m{txt}\033[0m"
-    sp_ = max(1, len(txt) - 1)
-    out = [pre]
-    for i, ch in enumerate(txt):
-        out.append(ch if ch.isspace() else f"{rgb(*pal(p, (i / sp_) * (len(p) - 1) + ph))}{ch}")
-    return "".join(out) + "\033[0m"
-
-
+if not TTY:
+return txt
+pre = "\033[1m" if b else ""
+if not TC or len(txt) <= 1:
+return f"{pre}\033[96m{txt}\033[0m"
+sp_ = max(1, len(txt) - 1)
+out = [pre]
+for i, ch in enumerate(txt):
+out.append(ch if ch.isspace() else f"{rgb(*pal(p, (i / sp_) * (len(p) - 1) + ph))}{ch}")
+return "".join(out) + "\033[0m"
 class Sty:
-    def __init__(self, e):
-        self.r = "\033[0m" if e else ""
-        self.b = "\033[1m" if e else ""
-        self.d = "\033[2m" if e else ""
-        self.s = "\033[92m" if e else ""
-        self.e = "\033[91m" if e else ""
-
-
+def init(self, e):
+self.r = "\033[0m" if e else ""
+self.b = "\033[1m" if e else ""
+self.d = "\033[2m" if e else ""
+self.s = "\033[92m" if e else ""
+self.e = "\033[91m" if e else ""
 S = Sty(TTY)
-
-
 class Fmt(argparse.RawDescriptionHelpFormatter):
-    def __init__(self, prog):
-        super().__init__(prog, max_help_position=24, width=82)
-
-    def _format_usage(self, u, a, g, p):
-        return super()._format_usage(u, a, g, f"{S.b}Usage:{S.r} " if p is None else p)
-
-    def start_section(self, h):
-        super().start_section(grad(h, b=True))
-
-
+def init(self, prog):
+super().init(prog, max_help_position=24, width=82)
+def _format_usage(self, u, a, g, p):
+return super()._format_usage(u, a, g, f"{S.b}Usage:{S.r} " if p is None else p)
+def start_section(self, h):
+super().start_section(grad(h, b=True))
 def creds():
-    print(f"\n  {grad('Credits', b=True)}\n  {S.d}{'─'*42}{S.r}\n  {S.b}{CR}{S.r}\n  {S.d}say hi on discord (@emptyworth){S.r}\n")
-
-
-def spn(msg, d=1.1):
-    if not sys.stdout.isatty():
-        print(msg)
-        return
-    fr, dl, i = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏", tm.monotonic() + d, 0
-    while tm.monotonic() < dl:
-        c = fr[i % len(fr)]
-        gl = f"{rgb(*pal(P1, i * .22))}{S.b}{c}{S.r}" if (TTY and TC) else c
-        lb = grad(msg, ph=i * .14) if (TTY and TC) else msg
-        print(cl(f"{gl} {lb}"), end="", flush=True)
-        tm.sleep(.06)
-        i += 1
-    print(cl(f"{S.s}✓{S.r} {msg}"))
-
-
-def bar(lb, w=28, d=1.0):
-    if not sys.stdout.isatty() or not (TTY and TC):
-        spn(lb, d=d)
-        return
-    st, i = tm.monotonic(), 0
-    while True:
-        rt = min(1.0, (tm.monotonic() - st) / d)
-        fl = int(round(rt * w))
-        bc = [
-            f"{rgb(*pal(P1, (x / max(1, w - 1)) * 2.5 + i * .14))}━{S.r}" if x < fl
-            else f"{rgb(*pal(P2, i * .3))}╸{S.r}" if x == fl and rt < 1.0
-            else f"{S.d}{'─' if math.sin(i * .25 - x * .35) > 0 else '┄'}{S.r}"
-            for x in range(w)
-        ]
-        print(cl(f"  {''.join(bc)} {S.d}{int(rt*100):3d}%{S.r} {lb}"), end="", flush=True)
-        if rt >= 1.0:
-            break
-        tm.sleep(.035)
-        i += 1
-    print(cl(f"  {S.s}✓{S.r} {lb}"))
-
-
-def line(w=40, d=.65):
-    if not sys.stdout.isatty():
-        return
-    if TTY and TC:
-        st = max(1, int(d / .04))
-        for i in range(st):
-            pos = int((i / max(1, st - 1)) * (w - 1))
-            ln = [
-                f"{S.b}{rgb(*pal(P2, x * .12 + i * .18))}{'═' if x == pos else '─'}{S.r}" if abs(x - pos) <= 3
-                else f"{rgb(*pal(P1, (x / max(1, w - 1)) * 2 + i * .06))}─{S.r}"
-                for x in range(w)
-            ]
-            print(cl(f"  {''.join(ln)}"), end="", flush=True)
-            tm.sleep(.04)
-        print(cl(f"  {grad('─' * w, ph=.4)}"))
-    else:
-        print(f"  {S.d}{'─' * w}{S.r}")
-
-
-def wave(w=28, d=.9):
-    if not sys.stdout.isatty() or not (TTY and TC):
-        spn("watch net", d=d)
-        return
-    st, i = tm.monotonic(), 0
-    while True:
-        rt = min(1.0, (tm.monotonic() - st) / d)
-        bs = [
-            f"{rgb(*pal(P2, x * .15 + i * .12))}{'▁▂▃▄▅▆▇█'[min(7, int((0.5 + 0.5 * math.sin(i * .28 + x * .42)) * 7.99))]}{S.r}"
-            for x in range(w)
-        ]
-        print(cl(f"  {''.join(bs)} {S.d}net{S.r}"), end="", flush=True)
-        if rt >= 1.0:
-            break
-        tm.sleep(.04)
-        i += 1
-    print(cl(f"  {S.s}✓{S.r} net ready"))
-
-
-def dec(msg="load logger ui", d=.85):
-    if not sys.stdout.isatty():
-        return
-    gl, st, i = "░▒▓█*+~#01", tm.monotonic(), 0
-    while True:
-        rt = min(1.0, (tm.monotonic() - st) / d)
-        rev = int(rt * len(msg))
-        out = [
-            f"{rgb(*pal(P1, idx * .25 + i * .1))}{ch}{S.r}" if (idx < rev or ch.isspace()) and (TTY and TC)
-            else ch if (idx < rev or ch.isspace())
-            else f"{S.d}{rgb(*pal(P2, idx * .3 + i * .2))}{gl[(i * 3 + idx * 7) % len(gl)]}{S.r}" if (TTY and TC)
-            else f"{S.d}{gl[(i * 3 + idx * 7) % len(gl)]}{S.r}"
-            for idx, ch in enumerate(msg)
-        ]
-        print(cl(f"  {''.join(out)}"), end="", flush=True)
-        if rt >= 1.0:
-            break
-        tm.sleep(.04)
-        i += 1
-    print(cl(f"  {S.s}✓{S.r} {msg}"))
-
-
-def anim_seq(a="prep log", b="load ui", c="start iplog", d="done", sc=.65):
-    print()
-    bar(a, d=.8 * sc)
-    wave(d=.75 * sc)
-    dec(b, d=.75 * sc)
-    spn(c, d=.8 * sc)
-    line(d=.6 * sc)
-    print()
-
-
+print(f"\n  {grad('Credits', b=True)}\n  {S.d}{'─'*42}{S.r}\n  {S.b}{CR}{S.r}\n  {S.d}say hi on discord (@emptyworth){S.r}\n")
+def spn(msg, d=1.0):
+if not sys.stdout.isatty():
+print(msg)
+return
+fr, dl, i = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏", tm.monotonic() + d, 0
+while tm.monotonic() < dl:
+c = fr[i % len(fr)]
+gl = f"{rgb(*pal(P1, i * .22))}{S.b}{c}{S.r}" if (TTY and TC) else c
+lb = grad(msg, ph=i * .14) if (TTY and TC) else msg
+print(cl(f"{gl} {lb}"), end="", flush=True)
+tm.sleep(.06)
+i += 1
+print(cl(f"{S.s}✓{S.r} {msg}"))
+def bar(lb, w=28, d=0.9):
+if not sys.stdout.isatty() or not (TTY and TC):
+spn(lb, d=d)
+return
+st, i = tm.monotonic(), 0
+while True:
+rt = min(1.0, (tm.monotonic() - st) / d)
+fl = int(round(rt * w))
+bc = [
+f"{rgb(*pal(P1, (x / max(1, w - 1)) * 2.5 + i * .14))}━{S.r}" if x < fl
+else f"{rgb(pal(P2, i * .3))}╸{S.r}" if x == fl and rt < 1.0
+else f"{S.d}{'─' if math.sin(i * .25 - x * .35) > 0 else '┄'}{S.r}"
+for x in range(w)
+]
+print(cl(f"  {''.join(bc)} {S.d}{int(rt100):3d}%{S.r} {lb}"), end="", flush=True)
+if rt >= 1.0:
+break
+tm.sleep(.035)
+i += 1
+print(cl(f"  {S.s}✓{S.r} {lb}"))
+def line(w=40, d=.6):
+if not sys.stdout.isatty():
+return
+if TTY and TC:
+st = max(1, int(d / .04))
+for i in range(st):
+pos = int((i / max(1, st - 1)) * (w - 1))
+ln = [
+f"{S.b}{rgb(*pal(P2, x * .12 + i * .18))}{'═' if x == pos else '─'}{S.r}" if abs(x - pos) <= 3
+else f"{rgb(*pal(P1, (x / max(1, w - 1)) * 2 + i * .06))}─{S.r}"
+for x in range(w)
+]
+print(cl(f"  {''.join(ln)}"), end="", flush=True)
+tm.sleep(.04)
+print(cl(f"  {grad('─' * w, ph=.4)}"))
+else:
+print(f"  {S.d}{'─' * w}{S.r}")
+def pulse(w=28, d=.75):
+if not sys.stdout.isatty() or not (TTY and TC):
+spn("check endpoint", d=d)
+return
+st, i = tm.monotonic(), 0
+while True:
+rt = min(1.0, (tm.monotonic() - st) / d)
+head = int((i * 2) % w)
+cells = []
+for x in range(w):
+dist = min(abs(x - head), w - abs(x - head))
+if dist == 0:
+cells.append(f"{S.b}{rgb(*pal(P2, i * .25))}●{S.r}")
+elif dist <= 2:
+cells.append(f"{rgb(*pal(P1, x * .15 + i * .12))}•{S.r}")
+else:
+cells.append(f"{S.d}·{S.r}")
+print(cl(f"  {''.join(cells)} {S.d}sock{S.r}"), end="", flush=True)
+if rt >= 1.0:
+break
+tm.sleep(.04)
+i += 1
+print(cl(f"  {S.s}✓{S.r} sock ready"))
+def dec(msg="load logger ui", d=.8):
+if not sys.stdout.isatty():
+return
+gl, st, i = "░▒▓█*+~#01", tm.monotonic(), 0
+while True:
+rt = min(1.0, (tm.monotonic() - st) / d)
+rev = int(rt * len(msg))
+out = [
+f"{rgb(*pal(P1, idx * .25 + i * .1))}{ch}{S.r}" if (idx < rev or ch.isspace()) and (TTY and TC)
+else ch if (idx < rev or ch.isspace())
+else f"{S.d}{rgb(*pal(P2, idx * .3 + i * .2))}{gl[(i * 3 + idx * 7) % len(gl)]}{S.r}" if (TTY and TC)
+else f"{S.d}{gl[(i * 3 + idx * 7) % len(gl)]}{S.r}"
+for idx, ch in enumerate(msg)
+]
+print(cl(f"  {''.join(out)}"), end="", flush=True)
+if rt >= 1.0:
+break
+tm.sleep(.04)
+i += 1
+print(cl(f"  {S.s}✓{S.r} {msg}"))
+def anim_seq(a="prep log", b="load ui", c="start iplog", sc=.65):
+print()
+bar(a, d=.75 * sc)
+pulse(d=.7 * sc)
+dec(b, d=.7 * sc)
+spn(c, d=.75 * sc)
+line(d=.55 * sc)
+print()
 def run_app(args, anim=True):
-    try:
-        if anim:
-            anim_seq("prep log", "load ui", "run iplog.py", "done", sc=.75)
-        root = os.path.dirname(os.path.abspath(__file__))
-        app = os.path.join(root, "iplog.py")
-        if not os.path.exists(app):
-            print(f"{S.e}err:{S.r} no iplog.py")
-            return 1
-        env = os.environ.copy()
-        env["PYTHONPATH"] = root + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
-        return sp.run([sys.executable, app] + args, env=env, check=False).returncode
-    except KeyboardInterrupt:
-        print(cl(f"  {S.e}aborted{S.r}"))
-        return 130
-
-
+try:
+if anim:
+anim_seq("prep log", "load ui", "run iplog.py", sc=.75)
+root = os.path.dirname(os.path.abspath(file))
+app = os.path.join(root, "iplog.py")
+if not os.path.exists(app):
+print(f"{S.e}err:{S.r} no iplog.py")
+return 1
+env = os.environ.copy()
+env["PYTHONPATH"] = root + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+return sp.run([sys.executable, app] + args, env=env, check=False).returncode
+except KeyboardInterrupt:
+print(cl(f"  {S.e}aborted{S.r}"))
+return 130
 def parser():
-    p = argparse.ArgumentParser(
-        prog="ip-logger", description=f"{S.d}{CR}{S.r}", formatter_class=Fmt, add_help=False,
-        epilog=f"{S.b}Ex:{S.r}\n  ./ip-logger <webhook> <url>\n  ./ip-logger --credits\n",
-    )
-    o = p.add_argument_group("Opts")
-    o.add_argument("-h", "--help", action="help", help="help")
-    o.add_argument("--no-anim", action="store_true", help="no anim")
-    o.add_argument("--credits", action="store_true", help="credits")
-    p.add_argument("args", nargs="*", help="webhook / url / opts")
-    return p
-
-
+p = argparse.ArgumentParser(
+prog="ip-logger", description=f"{S.d}{CR}{S.r}", formatter_class=Fmt, add_help=False,
+epilog=f"{S.b}Ex:{S.r}\n  ./ip-logger <webhook> <url>\n  ./ip-logger --credits\n",
+)
+o = p.add_argument_group("Opts")
+o.add_argument("-h", "--help", action="help", help="help")
+o.add_argument("--no-anim", action="store_true", help="no anim")
+o.add_argument("--credits", action="store_true", help="credits")
+p.add_argument("args", nargs="*", help="webhook / url / opts")
+return p
 def main():
-    p = parser()
-    if len(sys.argv) == 1:
-        anim_seq(sc=.8)
-        print(f"  {grad(CR, b=True)}\n")
-        p.print_help()
-        creds()
-        return 0
-    a, unk = p.parse_known_args()
-    if a.credits and not a.args and not unk:
-        if not a.no_anim:
-            anim_seq(sc=.6)
-        creds()
-        return 0
-    fwd = a.args + unk
-    if fwd:
-        return run_app(fwd, anim=not a.no_anim)
-    if not a.no_anim:
-        anim_seq(sc=.6)
-    p.print_help()
-    creds()
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())
+p = parser()
+if len(sys.argv) == 1:
+anim_seq(sc=.8)
+print(f"  {grad(CR, b=True)}\n")
+p.print_help()
+creds()
+return 0
+a, unk = p.parse_known_args()
+if a.credits and not a.args and not unk:
+if not a.no_anim:
+anim_seq(sc=.6)
+creds()
+return 0
+fwd = a.args + unk
+if fwd:
+return run_app(fwd, anim=not a.no_anim)
+if not a.no_anim:
+anim_seq(sc=.6)
+p.print_help()
+creds()
+return 0
+if name == "main":
+sys.exit(main())
