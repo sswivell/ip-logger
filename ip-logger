@@ -88,15 +88,18 @@ def run_cli(args, anim=True):
 def parser():
     p = ap.ArgumentParser(prog="ip-logger", description=f"{S.d}{CR}{S.r}", formatter_class=Fmt, add_help=False, epilog=f"{S.b}Ex:{S.r}\n  noglob ./ip-logger \"<webhook>\" \"<redirect>\"\n  ./ip-logger --cf-trace\n  ./ip-logger --lookup 1.1.1.1\n  ./ip-logger --credits\n")
     o = p.add_argument_group("Opts"); o.add_argument("-h", "--help", action="help", help="help"); o.add_argument("--no-anim", action="store_true", help="no anim"); o.add_argument("--credits", action="store_true", help="credits")
-    p.add_argument("args", nargs="*", help="webhook / redirect / opts"); return p
+    p.add_argument("args", nargs=ap.REMAINDER, help="webhook / redirect / opts"); return p
 def main():
-    p = parser()
-    if len(sys.argv) == 1: anim_seq(sc=.24); print(f"  {grad(CR, b=True)}\n"); p.print_help(); creds(); return 0
-    a, unk = p.parse_known_args(); items = a.args + unk
-    if a.credits and not items:
-        if not a.no_anim: anim_seq(sc=.2)
+    raw = sys.argv[1:]
+    if not raw:
+        anim_seq(sc=.24); print(f"  {grad(CR, b=True)}\n"); parser().print_help(); creds(); return 0
+    no_anim = "--no-anim" in raw
+    fwd = [x for x in raw if x != "--no-anim"]
+    if fwd == ["--credits"]:
+        if not no_anim: anim_seq(sc=.2)
         creds(); return 0
-    if items: return run_cli(items, anim=not a.no_anim)
-    if not a.no_anim: anim_seq(sc=.2)
-    p.print_help(); creds(); return 0
+    if fwd in ([], ["-h"], ["--help"]):
+        if not no_anim: anim_seq(sc=.2)
+        parser().print_help(); creds(); return 0
+    return run_cli(fwd, anim=not no_anim)
 if __name__ == "__main__": sys.exit(main())
