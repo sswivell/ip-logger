@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-import argparse as ap, datetime as dt, http.server as hs, importlib as il, ipaddress as ipa, json, os, pkgutil as pu, socket as sk, socketserver as ss, sys, urllib.error as ue, urllib.parse as up, urllib.request as ur
+import argparse as ap, datetime as dt, http.server as hs, importlib as il, ipaddress as ipa, json, os, pkgutil as pu, re, shutil as sh, socket as sk, socketserver as ss, subprocess as sp, sys, threading as th, urllib.error as ue, urllib.parse as up, urllib.request as ur
 ROOT = os.path.dirname(os.path.abspath(__file__))
 if ROOT not in sys.path: sys.path.insert(0, ROOT)
 _GC = {}
@@ -61,13 +61,14 @@ def hook(wh, rec):
     fs = [{"name": "IP", "value": rec["ip"] or "unknown", "inline": True}, {"name": "Location", "value": loc[:1024], "inline": True}, {"name": "ASN / ISP", "value": net[:1024], "inline": True}, {"name": "Reverse DNS", "value": (g.get("rdns") or "none")[:1024], "inline": True}, {"name": "Method / Path", "value": f"{rec['method']} {rec['path']}"[:1024], "inline": False}, {"name": "User-Agent", "value": (rec["ua"] or "unknown")[:1024], "inline": False}]
     if rec.get("referer"): fs.append({"name": "Referer", "value": rec["referer"][:1024], "inline": False})
     if fp: fs.append({"name": "Fingerprint", "value": json.dumps(fp, ensure_ascii=False)[:1024], "inline": False})
+    if rec.get("tunnel_url"): fs.append({"name": "Tunnel URL", "value": rec["tunnel_url"][:1024], "inline": False})
     pl = {"content": f"`[{rec['ts']}]` **IP:** `{rec['ip']}` · **Loc:** `{loc}`", "embeds": [{"title": "ip-logger hit", "fields": fs, "timestamp": rec["ts"]}]}
     req = ur.Request(wh, data=json.dumps(pl).encode("utf-8"), headers={"Content-Type": "application/json", "User-Agent": "ip-logger-cli/1.0"}, method="POST")
     try:
         with ur.urlopen(req, timeout=10) as r: return True, f"http {r.status}"
     except ue.HTTPError as e: return False, f"http {e.code}"
     except Exception as e: return False, str(e)
-def handler_cls(wh, red, lf, do_lookup=True):
+def handler_cls(wh, red, lf, do_lk=True, tun_holder=None):
     class H(hs.BaseHTTPRequestHandler):
         def log_message(self, fmt, *a): return
         def _ip(self):
@@ -78,9 +79,10 @@ def handler_cls(wh, red, lf, do_lookup=True):
         def _run(self, m):
             pr = up.urlparse(self.path); qs = up.parse_qs(pr.query)
             fp = {k: qs[k][0] for k in ("tz", "lang", "res", "plat", "cores", "mem", "fp") if k in qs and qs[k]}
-            iv = self._ip(); g = lookup(iv) if do_lookup else {"ip": iv, "rdns": rdns(iv)}
+            iv = self._ip(); g = lookup(iv) if do_lk else {"ip": iv, "rdns": rdns(iv)}
             cfm = {k: self.headers.get(h, "") for k, h in (("cf_ray", "CF-Ray"), ("cf_ipcountry", "CF-IPCountry"), ("cf_visitor", "CF-Visitor")) if self.headers.get(h)}
-            rec = {"ts": dt.datetime.now(dt.timezone.utc).isoformat(), "ip": iv, "method": m, "path": self.path, "ua": self.headers.get("User-Agent", "unknown"), "referer": self.headers.get("Referer", ""), "accept_lang": self.headers.get("Accept-Language", ""), "cf_headers": cfm, "geo": g, "fingerprint": fp}
+            turl = tun_holder.get("url", "") if tun_holder else ""
+            rec = {"ts": dt.datetime.now(dt.timezone.utc).isoformat(), "ip": iv, "method": m, "path": self.path, "ua": self.headers.get("User-Agent", "unknown"), "referer": self.headers.get("Referer", ""), "accept_lang": self.headers.get("Accept-Language", ""), "cf_headers": cfm, "tunnel_url": turl, "geo": g, "fingerprint": fp}
             loc = ", ".join(x for x in (g.get("city"), g.get("region"), g.get("country")) if x) or ("local" if g.get("private") else "?")
             asn = g.get("asn") or g.get("org") or "?"; rn = g.get("rdns") or "-"
             print(f"[{rec['ts']}] {iv} ({loc} | {asn} | rdns={rn}) {m} {self.path} ua={rec['ua']!r}" + (f" fp={fp}" if fp else ""), flush=True)
@@ -102,9 +104,28 @@ def handler_cls(wh, red, lf, do_lookup=True):
     return H
 class Srv(ss.ThreadingMixIn, hs.HTTPServer):
     allow_reuse_address = True; daemon_threads = True
+def start_trycf(host, port, holder, wh=""):
+    cf_bin = sh.which("cloudflared")
+    if not cf_bin: print("cloudflared not found in PATH", file=sys.stderr, flush=True); return None
+    proc = sp.Popen([cf_bin, "tunnel", "--url", f"http://{host}:{port}"], stdout=sp.PIPE, stderr=sp.STDOUT, text=True, bufsize=1)
+    rx = re.compile(r"https://[a-zA-Z0-9.-]+\.trycloudflare\.com")
+    def _watch():
+        try:
+            for ln in proc.stdout or []:
+                m = rx.search(ln)
+                if m and not holder.get("url"):
+                    u = m.group(0); holder["url"] = u
+                    print(f"trycloudflare url: {u}", flush=True)
+                    if wh:
+                        pl = {"content": f"`[{dt.datetime.now(dt.timezone.utc).isoformat()}]` **trycloudflare:** `{u}`"}
+                        try: ur.urlopen(ur.Request(wh, data=json.dumps(pl).encode("utf-8"), headers={"Content-Type": "application/json", "User-Agent": "ip-logger-cli/1.0"}, method="POST"), timeout=10)
+                        except Exception: pass
+        except Exception: pass
+    th.Thread(target=_watch, daemon=True).start()
+    return proc
 def main():
     p = ap.ArgumentParser(prog="iplog_cli.py")
-    p.add_argument("args", nargs="*"); p.add_argument("--host", default="0.0.0.0"); p.add_argument("--port", type=int, default=5000); p.add_argument("--webhook", default=""); p.add_argument("--redirect", default=""); p.add_argument("--log-file", default="hits.jsonl"); p.add_argument("--no-lookup", action="store_true"); p.add_argument("--cf-trace", action="store_true"); p.add_argument("--lookup", metavar="IP"); p.add_argument("--inspect-pkg", action="store_true")
+    p.add_argument("args", nargs="*"); p.add_argument("--host", default="127.0.0.1"); p.add_argument("--port", type=int, default=5000); p.add_argument("--webhook", default=""); p.add_argument("--redirect", default=""); p.add_argument("--log-file", default="hits.jsonl"); p.add_argument("--no-lookup", action="store_true"); p.add_argument("--no-cf", action="store_true"); p.add_argument("--cf-trace", action="store_true"); p.add_argument("--lookup", metavar="IP"); p.add_argument("--inspect-pkg", action="store_true")
     ns, unk = p.parse_known_args()
     if ns.cf_trace: print(json.dumps(cf_trace(), indent=2)); return 0
     if ns.lookup: print(json.dumps(lookup(ns.lookup), indent=2)); return 0
@@ -117,9 +138,16 @@ def main():
             wh = pos[0]
             if len(pos) >= 2 and not red: red = pos[1]
         elif not red: red = pos[0]
-    print(f"listening on http://{ns.host}:{ns.port} | lookup={'off' if ns.no_lookup else 'on'} | webhook={'yes' if wh else 'no'} | redirect={red or 'none'} | log={ns.log_file}", flush=True)
-    with Srv((ns.host, ns.port), handler_cls(wh, red, ns.log_file, not ns.no_lookup)) as s:
+    holder = {"url": ""}; cf_proc = None
+    if not ns.no_cf: cf_proc = start_trycf(ns.host, ns.port, holder, wh=wh)
+    print(f"listening on http://{ns.host}:{ns.port} | trycf={'off' if ns.no_cf else 'on'} | lookup={'off' if ns.no_lookup else 'on'} | webhook={'yes' if wh else 'no'} | redirect={red or 'none'} | log={ns.log_file}", flush=True)
+    with Srv((ns.host, ns.port), handler_cls(wh, red, ns.log_file, not ns.no_lookup, holder)) as s:
         try: s.serve_forever()
         except KeyboardInterrupt: print("\nstopped", flush=True)
+        finally:
+            if cf_proc and cf_proc.poll() is None:
+                cf_proc.terminate()
+                try: cf_proc.wait(timeout=3)
+                except Exception: cf_proc.kill()
     return 0
 if __name__ == "__main__": sys.exit(main())
